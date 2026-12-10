@@ -21,16 +21,17 @@ from pathlib import Path
 from openai import AsyncOpenAI
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness import RunResult, pick_model, run_scenario  # noqa: E402
+from harness import PREFERRED_CALLER_MODELS, RunResult, pick_model, run_scenario  # noqa: E402
 from scenarios import SCENARIOS  # noqa: E402
 
 
-def render_markdown(results: list[RunResult], model: str, elapsed: float) -> str:
+def render_markdown(results: list[RunResult], model: str, elapsed: float, caller_model: str = "") -> str:
     passed = sum(r.passed for r in results)
     lines = [
         "## Agent evals",
         "",
-        f"**{passed}/{len(results)} scenarios passed** · model `{model}` · {elapsed:.0f}s",
+        f"**{passed}/{len(results)} scenarios passed** · agent model `{model}` · caller model `{caller_model}`"
+        f" · {elapsed:.0f}s",
         "",
         "| Scenario | Result | Checks | Tools used |",
         "|---|---|---|---|",
@@ -73,8 +74,9 @@ async def main() -> int:
     client = AsyncOpenAI(api_key=api_key, base_url=os.getenv("EVAL_BASE_URL", "https://api.groq.com/openai/v1"),
                          max_retries=8, timeout=60)
     model = await pick_model(client, args.model)
+    caller_model = await pick_model(client, os.getenv("EVAL_CALLER_MODEL"), PREFERRED_CALLER_MODELS)
     chosen = [s for s in SCENARIOS if not args.only or s.id in args.only.split(",")]
-    print(f"model {model}; {len(chosen)} scenarios x {args.repeat}")
+    print(f"agent model {model}; caller model {caller_model}; {len(chosen)} scenarios x {args.repeat}")
 
     for noisy in ("httpx", "httpx2", "openai", "gateway", "gateway.legacy"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
@@ -86,7 +88,7 @@ async def main() -> int:
         for i, sc in enumerate(chosen * args.repeat):
             run_dir = Path(tmp) / f"{sc.id}-{i}"
             run_dir.mkdir()
-            r = await run_scenario(sc, client, model, run_dir)
+            r = await run_scenario(sc, client, model, run_dir, caller_model)
             results.append(r)
             failed = [k for k, v in r.checks.items() if not v]
             print(f"{'PASS' if r.passed else 'FAIL'} {sc.id} ({r.seconds:.0f}s)"
@@ -99,7 +101,7 @@ async def main() -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    report = render_markdown(results, model, elapsed)
+    report = render_markdown(results, model, elapsed, caller_model)
     (out / "report.md").write_text(report)
     (out / "results.json").write_text(json.dumps([{
         "scenario": r.scenario, "passed": r.passed, "checks": r.checks, "error": r.error, "seconds": r.seconds,

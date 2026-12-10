@@ -158,14 +158,18 @@ PREFERRED_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshota
                     "qwen/qwen3-32b", "openai/gpt-oss-20b"]
 
 
-async def pick_model(client: AsyncOpenAI, requested: str | None) -> str:
+# The simulated caller only role-plays, so a fast non-reasoning model fits it best.
+PREFERRED_CALLER_MODELS = ["llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct", "openai/gpt-oss-120b"]
+
+
+async def pick_model(client: AsyncOpenAI, requested: str | None, preferred: list[str] | None = None) -> str:
     available = {m.id for m in (await client.models.list()).data}
     if requested and requested in available:
         return requested
-    for m in PREFERRED_MODELS:
+    for m in preferred or PREFERRED_MODELS:
         if m in available:
             return m
-    raise RuntimeError(f"None of {PREFERRED_MODELS} available; models: {sorted(available)}")
+    raise RuntimeError(f"None of {preferred or PREFERRED_MODELS} available; models: {sorted(available)}")
 
 
 def model_kwargs(model: str) -> dict[str, Any]:
@@ -176,8 +180,10 @@ def model_kwargs(model: str) -> dict[str, Any]:
 
 
 def _clean(text: str | None) -> str:
-    # Some models emit reasoning tags; callers never hear those.
-    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
+    # Some models leak reasoning tags or chat-template tokens; callers never hear those.
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    text = re.sub(r"<\|[^>]*\|?>[^<|]*?(?=<\||$)|<\|[^|]*\|>", "", text) if "<|" in text else text
+    return text.strip()
 
 
 async def agent_turn(client: AsyncOpenAI, model: str, messages: list[dict], tools: Tools,
@@ -232,16 +238,17 @@ async def caller_turn(client: AsyncOpenAI, model: str, persona: str, transcript:
     text = text.split(HANGUP)[0]
     text = re.split(r"\n\s*\n|\n?(?:\*\*)?(?:Ava|Receptionist|Agent)\s*:|(?<=[.!?])(?=[A-Z])", text)[0].strip()
     # Simulated callers sometimes "hang up" before the agent has had a chance to finish. Only end the
-    # call once the agent has wrapped up, or the caller has asked to leave twice in a row.
+    # call once the agent has wrapped up; otherwise the turn limit ends it.
     last_agent = next((t.text.lower() for t in reversed(transcript) if t.role == "agent"), "")
     agent_wrapped_up = bool(re.search(r"\bbye\b|goodbye|have a (great|good|nice)|take care", last_agent))
-    previous_hangups = sum(1 for t in transcript if t.role == "caller" and t.data and t.data.get("hangup"))
-    hangup = wants_hangup and (agent_wrapped_up or previous_hangups >= 1)
+    hangup = wants_hangup and agent_wrapped_up
     transcript.append(Turn("caller", text or "(silence)", {"hangup": wants_hangup}))
     return text + (HANGUP if hangup else "")
 
 
-async def run_scenario(sc: Scenario, client: AsyncOpenAI, model: str, tmp_dir: Path) -> RunResult:
+async def run_scenario(sc: Scenario, client: AsyncOpenAI, model: str, tmp_dir: Path,
+                       caller_model: str | None = None) -> RunResult:
+    caller_model = caller_model or model
     started = time.monotonic()
     env = await Environment.create(tmp_dir, legacy_down=sc.legacy_down)
     session = CallSession(call_id=f"eval-{sc.id}", caller=sc.caller_id)
@@ -255,7 +262,7 @@ async def run_scenario(sc: Scenario, client: AsyncOpenAI, model: str, tmp_dir: P
         messages = [{"role": "system", "content": build_system_prompt(sc.caller_id)},
                     {"role": "assistant", "content": GREETING}]
         for _ in range(sc.max_turns):
-            said = await caller_turn(client, model, sc.persona, transcript)
+            said = await caller_turn(client, caller_model, sc.persona, transcript)
             messages.append({"role": "user", "content": transcript[-1].text})
             if HANGUP in said:
                 break
