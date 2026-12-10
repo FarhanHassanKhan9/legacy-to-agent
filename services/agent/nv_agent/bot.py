@@ -24,7 +24,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from .prompt import GREETING, build_system_prompt
 from .serializer import WIRE_SAMPLE_RATE, BridgeFrameSerializer
-from .tools import TOOL_SPECS, CallSession, GatewayClient, Tools
+from .tools import TOOL_SPECS, CallSession, GatewayClient, Tools, record_call_end
 
 
 def env(name: str, default: str | None = None) -> str | None:
@@ -151,7 +151,8 @@ async def run_call(websocket: WebSocket, session: CallSession, gateway: GatewayC
 
     @transport.event_handler("on_client_disconnected")
     async def on_disconnected(transport, client):
-        logger.info(f"call {session.call_id} disconnected; tools used: {[t['tool'] for t in session.tool_log]}")
+        logger.info(f"call {session.call_id} ended: {session.outcome}; tools used: {[t['tool'] for t in session.tool_log]}")
+        await record_call_end(gateway, session)
         await runner.cancel()
 
     await runner.add_workers(worker)

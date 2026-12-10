@@ -57,6 +57,10 @@ class CallbackRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default="open")
 
 
+def _aware(ts: datetime) -> datetime:
+    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+
+
 def request_fingerprint(body: Any) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -145,3 +149,20 @@ class Store:
                 select(CallbackRequest).where(CallbackRequest.status == "open").order_by(CallbackRequest.ts).limit(limit)
             )
             return list(rows.scalars())
+
+    async def events_since(self, since: datetime, max_rows: int = 50_000) -> list[AuditEvent]:
+        # Filtered in Python: SQLite and Postgres disagree on comparing timezone-aware timestamps,
+        # and a week of events for one client is small. Move this into SQL with an index at scale.
+        async with self.session() as s:
+            rows = await s.execute(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(max_rows))
+            events = [e for e in rows.scalars() if _aware(e.ts) >= since]
+        return list(reversed(events))
+
+    async def close_callback(self, callback_id: int) -> bool:
+        async with self.session() as s:
+            cb = await s.get(CallbackRequest, callback_id)
+            if cb is None or cb.status != "open":
+                return False
+            cb.status = "done"
+            await s.commit()
+            return True

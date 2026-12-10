@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     slot_signing_key: str = "change-me-too"
     availability_max_days: int = 7
 
+    # Read-only token for the ops dashboard, so dispatch staff never hold the agent's write token.
+    ops_token: str = "ops-dev-token"
+    # Used only for the dashboard's "estimated revenue booked" figure. Set from the client's real data.
+    avg_ticket_usd: float = 350.0
+
 
 @lru_cache
 def get_settings() -> Settings:

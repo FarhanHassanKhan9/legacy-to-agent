@@ -23,6 +23,12 @@ jobs:
       - run: |
           for i in $(seq 1 30); do curl -sf localhost:8000/readyz && break; sleep 2; done
       - run: pip install httpx && python scripts/smoke.py --bookings 15
+      - name: Ops dashboard reflects demo traffic
+        run: |
+          python scripts/demo_traffic.py --calls 20
+          curl -sf -H "Authorization: Bearer ops-dev-token" localhost:8000/v1/ops/summary \
+            | python -c "import json,sys; d=json.load(sys.stdin); assert d['calls']['total'] >= 20, d['calls']; print(d['calls'], d['bookings'])"
+          curl -sf localhost:8000/ops | grep -q "AI phone line operations"
       - if: always()
         run: docker compose logs --no-color legacy-dispatch gateway | tail -200
 

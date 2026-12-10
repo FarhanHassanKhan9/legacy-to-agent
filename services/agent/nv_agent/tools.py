@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,6 +35,14 @@ class CallSession:
     end_action: dict[str, Any] = field(default_factory=lambda: {"type": "hangup"})
     ending: bool = False
     tool_log: list[dict[str, Any]] = field(default_factory=list)
+    started: float = field(default_factory=time.monotonic)
+
+    @property
+    def outcome(self) -> str:
+        """The call's outcome in the gateway's vocabulary."""
+        if self.end_action.get("type") == "transfer":
+            return f"transfer_{self.end_action.get('target', 'dispatcher')}"
+        return "hangup"
 
 
 def _digits(phone: str | None) -> str | None:
@@ -250,3 +259,12 @@ class Tools:
         self.session.end_action = {"type": "hangup"}
         self.session.ending = True
         return {"status": "ending"}
+
+
+async def record_call_end(gateway: GatewayClient, session: CallSession, outcome: str | None = None) -> None:
+    """Best effort: the ops dashboard counts calls from these records. A failure here never affects the caller."""
+    await gateway.call("POST", f"/v1/calls/{session.call_id}/end", json={
+        "outcome": outcome or session.outcome,
+        "duration_s": round(time.monotonic() - session.started, 1),
+        "tools": [t["tool"] for t in session.tool_log][:50],
+    })

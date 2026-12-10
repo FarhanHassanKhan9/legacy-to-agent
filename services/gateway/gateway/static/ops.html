@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northvale · AI phone line operations</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #5d6778; --line: #e3e7ed;
+    --ok: #1f7a4d; --ok-bg: #e5f4ec; --warn: #9a5b00; --warn-bg: #fff3dc; --bad: #b42318; --bad-bg: #fde8e6;
+    --accent: #2457c5; --accent-2: #9db4e8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           padding: 16px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  main { padding: 20px 24px 40px; max-width: 1200px; margin: 0 auto; display: grid; gap: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .tile, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .value { font-size: 26px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .grid2 { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-ok { color: var(--ok); background: var(--ok-bg); } .b-warn { color: var(--warn); background: var(--warn-bg); }
+  .b-bad { color: var(--bad); background: var(--bad-bg); } .b-neutral { color: var(--muted); background: #eef1f5; }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .empty { color: var(--muted); padding: 10px 0; }
+  .actions { color: var(--muted); font-size: 12px; }
+  .error { background: var(--bad-bg); color: var(--bad); border: 1px solid #f5c2bd; border-radius: 8px; padding: 10px 14px; display: none; }
+  svg text { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Northvale · AI phone line operations</h1>
+    <div class="sub" id="updated">Not loaded yet</div>
+  </div>
+  <div class="controls">
+    <select id="hours" aria-label="Time window">
+      <option value="24">Last 24 hours</option>
+      <option value="72">Last 3 days</option>
+      <option value="168">Last 7 days</option>
+    </select>
+    <input id="token" type="password" placeholder="Ops token" aria-label="Ops token" size="14">
+    <button class="primary" id="load">Load</button>
+  </div>
+</header>
+
+<main>
+  <div class="error" id="error"></div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="grid2">
+    <div class="panel">
+      <h2>Calls and bookings per hour</h2>
+      <div id="chart"></div>
+      <div class="legend"><span style="--c: var(--accent-2)">Calls</span><span style="--c: var(--accent)">Bookings</span></div>
+    </div>
+    <div class="panel">
+      <h2>Legacy dispatch health</h2>
+      <div class="kv" id="legacy"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Callback queue: callers waiting for a person</h2>
+    <div id="callbacks"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Recent calls</h2>
+    <div id="calls"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const store = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+  };
+  const OUTCOME = {
+    hangup: ["Resolved by AI", "b-ok"], transfer_oncall: ["Emergency transfer", "b-warn"],
+    transfer_dispatcher: ["To dispatcher", "b-neutral"], agent_failed: ["AI failed → person", "b-bad"],
+    callback_queued: ["Callback queued", "b-warn"],
+    in_progress_or_unknown: ["In progress / no record", "b-neutral"],
+  };
+  const fmtTime = (iso) => new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const pct = (x) => (x === null || x === undefined) ? "–" : `${Math.round(x * 100)}%`;
+  const usd = (n) => n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+  // A token in the URL fragment (#token=...) is never sent to the server; it's read once, then removed.
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get("token");
+  if (fromHash) { store.set("ops_token", fromHash); history.replaceState(null, "", location.pathname); }
+  $("token").value = fromHash || store.get("ops_token") || "";
+  let timer;
+
+  async function load() {
+    const token = $("token").value.trim();
+    store.set("ops_token", token);
+    try {
+      const r = await fetch(`/v1/ops/summary?hours=${$("hours").value}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (r.status === 401) throw new Error("That token was not accepted. Use the OPS_TOKEN from the deployment's settings.");
+      if (!r.ok) throw new Error(`The gateway returned ${r.status}.`);
+      render(await r.json());
+      $("error").style.display = "none";
+    } catch (e) {
+      $("error").textContent = e.message;
+      $("error").style.display = "block";
+    }
+    clearTimeout(timer);
+    timer = setTimeout(load, 15000);
+  }
+
+  function render(d) {
+    $("updated").textContent = `Updated ${fmtTime(d.generated_at)} · refreshes every 15 seconds`;
+    const c = d.calls, b = d.bookings;
+    const tiles = [
+      ["Calls", c.total, `${c.by_outcome.transfer_dispatcher + c.by_outcome.agent_failed + c.by_outcome.callback_queued} needed a person`],
+      ["Resolved by AI", pct(c.ai_resolved_rate), "no transfer or callback needed"],
+      ["Bookings", b.created, `${b.cancelled} cancelled`],
+      ["Est. revenue booked", usd(b.estimated_revenue_usd), `at ${usd(b.avg_ticket_usd_assumption)} avg ticket (assumption)`],
+      ["Emergencies", d.escalations, "sent to on-call"],
+      ["Callbacks waiting", d.callbacks_open.length, d.callbacks_open.length ? "see queue below" : "queue is clear"],
+    ];
+    $("tiles").innerHTML = tiles.map(([l, v, n]) =>
+      `<div class="tile"><div class="label">${esc(l)}</div><div class="value">${esc(v)}</div><div class="note">${esc(n)}</div></div>`).join("");
+
+    const L = d.legacy;
+    const circuit = { closed: ["Healthy", "b-ok"], half_open: ["Recovering", "b-warn"], open: ["Down: fast-failing", "b-bad"] }[L.circuit] || [L.circuit, "b-neutral"];
+    const failures = Object.entries(b.failed_by_reason).map(([k, v]) => `${esc(k)} × ${v}`).join(", ") || "none";
+    $("legacy").innerHTML = `
+      <div>Circuit</div><div><span class="badge ${circuit[1]}">${esc(circuit[0])}</span></div>
+      <div>Calls to legacy (since restart)</div><div class="num">${L.calls_total}</div>
+      <div>Transient failure rate</div><div class="num">${pct(L.transient_failure_rate)}</div>
+      <div>Ghost commits recovered</div><div class="num">${L.ghost_commits_recovered}</div>
+      <div>Booking failures</div><div>${failures}</div>`;
+
+    $("chart").innerHTML = chart(d.hourly);
+
+    $("callbacks").innerHTML = d.callbacks_open.length ? `
+      <table><thead><tr><th>Waiting since</th><th>Phone</th><th>Name</th><th>ZIP</th><th>Reason</th><th></th></tr></thead><tbody>
+      ${d.callbacks_open.map((cb) => `<tr>
+        <td>${fmtTime(cb.created)}</td><td class="num">${esc(cb.phone)}</td><td>${esc(cb.name || "–")}</td>
+        <td>${esc(cb.zip || "–")}</td><td>${esc(cb.reason)}</td>
+        <td><button data-done="${cb.callback_id}">Mark called</button></td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty">No one is waiting for a callback.</div>`;
+
+    $("calls").innerHTML = d.recent_calls.length ? `
+      <table><thead><tr><th>Time</th><th>Outcome</th><th>Length</th><th>What the AI did</th><th>Call id</th></tr></thead><tbody>
+      ${d.recent_calls.map((r) => {
+        const [label, cls] = OUTCOME[r.outcome] || [r.outcome, "b-neutral"];
+        const len = r.duration_s == null ? "–" : `${Math.floor(r.duration_s / 60)}m ${Math.round(r.duration_s % 60)}s`;
+        return `<tr><td>${fmtTime(r.last_event)}</td><td><span class="badge ${cls}">${esc(label)}</span></td>
+          <td class="num">${len}</td><td class="actions">${esc(r.actions.join(" · ") || "talked only")}</td>
+          <td class="actions">${esc(r.call_id)}</td></tr>`;
+      }).join("")}</tbody></table>` : `<div class="empty">No calls in this window yet.</div>`;
+  }
+
+  function chart(rows) {
+    const W = 640, H = 170, pad = { l: 28, r: 8, t: 8, b: 22 };
+    const max = Math.max(1, ...rows.map((r) => r.calls));
+    const bw = (W - pad.l - pad.r) / rows.length;
+    const y = (v) => pad.t + (H - pad.t - pad.b) * (1 - v / max);
+    const step = Math.max(1, Math.ceil(rows.length / 8));
+    let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Calls and bookings per hour">`;
+    [0, max].forEach((v) => { s += `<text x="${pad.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`; });
+    rows.forEach((r, i) => {
+      const x = pad.l + i * bw;
+      s += `<rect x="${x + 1}" y="${y(r.calls)}" width="${Math.max(1, bw - 2)}" height="${H - pad.b - y(r.calls)}" fill="var(--accent-2)" rx="1"><title>${r.calls} calls, ${r.bookings} bookings</title></rect>`;
+      s += `<rect x="${x + bw * 0.25}" y="${y(r.bookings)}" width="${Math.max(1, bw * 0.5 - 1)}" height="${H - pad.b - y(r.bookings)}" fill="var(--accent)" rx="1"></rect>`;
+      if (i % step === 0) s += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${new Date(r.hour).getHours()}:00</text>`;
+    });
+    return s + "</svg>";
+  }
+
+  document.addEventListener("click", async (e) => {
+    const id = e.target?.dataset?.done;
+    if (!id) return;
+    e.target.disabled = true;
+    await fetch(`/v1/callbacks/${id}/done`, { method: "POST", headers: { Authorization: `Bearer ${$("token").value.trim()}` } });
+    load();
+  });
+  $("load").addEventListener("click", load);
+  $("hours").addEventListener("change", load);
+  if ($("token").value) load();
+})();
+</script>
+</body>
+</html>

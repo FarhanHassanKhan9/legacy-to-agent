@@ -15,7 +15,8 @@ from typing import Annotated
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .config import Settings, get_settings
@@ -25,11 +26,18 @@ from .domain import (
 )
 from .legacy_client import LegacyDispatchClient, LegacyError, LegacyUnavailable
 from .logging_setup import configure_logging
+from .ops import CALL_OUTCOMES, DASHBOARD_HTML, summary
 from .pricebook import PriceBook
 from .resilience import CircuitBreaker
 from .store import Store, request_fingerprint
 
 log = logging.getLogger("gateway")
+
+
+class CallEnd(BaseModel):
+    outcome: str = Field(pattern="^(" + "|".join(CALL_OUTCOMES) + ")$")
+    duration_s: float | None = Field(default=None, ge=0)
+    tools: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ApiError(Exception):
@@ -98,7 +106,12 @@ def create_app(settings: Settings | None = None, legacy_transport: httpx.AsyncBa
         if authorization != f"Bearer {settings.api_token}":
             raise HTTPException(status_code=401, detail="invalid token")
 
+    def ops_auth(authorization: Annotated[str | None, Header()] = None) -> None:
+        if authorization not in (f"Bearer {settings.ops_token}", f"Bearer {settings.api_token}"):
+            raise HTTPException(status_code=401, detail="invalid token")
+
     v1 = Depends(auth)
+    ops = Depends(ops_auth)
     legacy: LegacyDispatchClient = app.state.legacy
     store: Store = app.state.store
     pricebook: PriceBook = app.state.pricebook
@@ -336,5 +349,28 @@ def create_app(settings: Settings | None = None, legacy_transport: httpx.AsyncBa
             {"ts": e.ts.isoformat(), "action": e.action, "outcome": e.outcome, "detail": e.detail}
             for e in await store.audit_for_call(call_id)
         ]}
+
+    # ---------- call records + ops ----------
+
+    @app.post("/v1/calls/{call_id}/end", dependencies=[v1], status_code=201)
+    async def call_end(call_id: str, body: CallEnd):
+        await store.audit(call_id, "call.end", body.outcome, duration_s=body.duration_s, tools=body.tools)
+        return {"recorded": True}
+
+    @app.get("/v1/ops/summary", dependencies=[ops])
+    async def ops_summary(hours: Annotated[int, Query(ge=1, le=168)] = 24):
+        return await summary(store, hours=hours, breaker_state=legacy.breaker.state,
+                             avg_ticket_usd=settings.avg_ticket_usd)
+
+    @app.post("/v1/callbacks/{callback_id}/done", dependencies=[ops])
+    async def callback_done(callback_id: int):
+        if not await store.close_callback(callback_id):
+            raise ApiError(404, "not_found", "No open callback with that id.")
+        await store.audit(f"callback-{callback_id}", "callback.done", "ok")
+        return {"callback_id": callback_id, "status": "done"}
+
+    @app.get("/ops", response_class=HTMLResponse, include_in_schema=False)
+    async def ops_dashboard():
+        return DASHBOARD_HTML
 
     return app

@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /srv
-RUN pip install --no-cache-dir fastapi "uvicorn[standard]" websockets prometheus-client
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" websockets prometheus-client httpx
 COPY nv_bridge ./nv_bridge
 RUN useradd --system --uid 10001 app
 USER app

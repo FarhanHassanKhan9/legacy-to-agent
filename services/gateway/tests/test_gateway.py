@@ -170,3 +170,41 @@ async def test_audit_trail_has_no_raw_pii(gw):
     blob = str(events)
     assert len(events) == 2
     assert "555-0001" not in blob and "Pecan" not in blob
+
+
+async def test_ops_summary_counts_calls_bookings_and_callbacks(gw):
+    slot = await first_slot(gw)
+    await gw.post("/v1/bookings", json=booking_body(slot["slot_id"], call_id="ops-1"),
+                  headers={**AUTH, "Idempotency-Key": "ops-key-1"})
+    await gw.post("/v1/calls/ops-1/end", json={"outcome": "hangup", "duration_s": 95, "tools": ["book_appointment"]})
+    await gw.post("/v1/calls/ops-2/end", json={"outcome": "agent_failed", "duration_s": 0})
+    cb = (await gw.post("/v1/callbacks", json={"call_id": "ops-3", "phone": "5125550101", "reason": "AC out"})).json()
+    await gw.post("/v1/calls/ops-3/end", json={"outcome": "hangup", "duration_s": 40})
+
+    ops_headers = {"Authorization": "Bearer ops-dev-token"}
+    s = (await gw.get("/v1/ops/summary", headers=ops_headers)).json()
+    assert s["calls"]["total"] == 3
+    assert s["calls"]["by_outcome"]["agent_failed"] == 1
+    assert s["calls"]["by_outcome"]["callback_queued"] == 1  # AI hung up, but a person still has to call back
+    assert s["calls"]["ai_resolved_rate"] == round(1 / 3, 3)
+    assert s["bookings"]["created"] == 1 and s["bookings"]["estimated_revenue_usd"] == 350
+    assert [c["phone"] for c in s["callbacks_open"]] == ["5125550101"]
+    assert s["legacy"]["circuit"] == "closed"
+    assert len(s["hourly"]) == 24 and sum(h["bookings"] for h in s["hourly"]) == 1
+    assert next(r for r in s["recent_calls"] if r["call_id"] == "ops-1")["outcome"] == "hangup"
+
+    done = await gw.post(f"/v1/callbacks/{cb['callback_id']}/done", headers=ops_headers)
+    assert done.json()["status"] == "done"
+    assert (await gw.get("/v1/ops/summary", headers=ops_headers)).json()["callbacks_open"] == []
+
+
+async def test_ops_token_cannot_book_and_bad_outcome_is_rejected(gw):
+    ops_headers = {"Authorization": "Bearer ops-dev-token"}
+    assert (await gw.get("/v1/services", headers=ops_headers)).status_code == 401
+    assert (await gw.get("/v1/ops/summary", headers={"Authorization": "Bearer nope"})).status_code == 401
+    assert (await gw.post("/v1/calls/x/end", json={"outcome": "exploded"})).status_code == 422
+
+
+async def test_dashboard_page_is_served(gw):
+    r = await gw.get("/ops")
+    assert r.status_code == 200 and "AI phone line operations" in r.text

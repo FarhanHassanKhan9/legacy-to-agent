@@ -24,7 +24,11 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
 | [`services/bridge`](services/bridge) | Telephony bridge: Asterisk AudioSocket to the agent over WebSocket |
 | [`services/agent`](services/agent) | The voice agent: Pipecat, with swappable speech, model and voice providers |
 | [Evals](docs/04-evals.md) | Simulated callers scored on facts, on every push |
-| [Roadmap](docs/roadmap.md) | Milestone 4: ops dashboard, handover |
+| [Go-live runbook](docs/05-runbook.md) | Rollout phases with exit criteria, what to watch, one-minute rollback, incidents |
+| [ROI memo](docs/06-roi-memo.md) | One-page business case for the client's leadership, with every assumption listed |
+
+![Ops dashboard](docs/img/ops-dashboard.png)
+<sub>The ops dashboard (`/ops`) dispatch staff use: calls, AI-resolved rate, bookings, emergencies, the callback queue and legacy health. Filled here with `scripts/demo_traffic.py`.</sub>
 
 ## Highlights
 
@@ -40,6 +44,8 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
 - **Evaluated on every push.** Eight simulated calls (booking, pricing, gas leak, outage, cancellation,
   prompt injection, ...) scored on facts: jobs in the legacy database, prices traced to the price book,
   911 guidance, transfers. The evals have already caught three real bugs. [Evals](docs/04-evals.md)
+- **Built for the people who run it.** An ops dashboard for dispatch staff (behind its own read-only token),
+  a go-live runbook with a one-minute rollback, and an ROI memo for the client's leadership.
 - **Emergencies go to a human.** Gas smells and no-heat calls are told to get to safety, then transferred to the on-call technician.
 - **Every failure ends with a person, never dead air.** Agent down, keys missing, bridge down, legacy down:
   each has a tested fallback that reaches a human. [ADR 0005](docs/adr/0005-every-failure-ends-with-a-human.md)
@@ -60,6 +66,7 @@ No keys yet? These run without any:
 ```bash
 python scripts/smoke.py --gateway http://localhost:8000 --token dev-token --bookings 25   # booking path
 make call-test                                                                           # phone path
+python scripts/demo_traffic.py --calls 40     # then open http://localhost:8000/ops (token: ops-dev-token)
 ```
 
 The smoke test walks the caller path (availability → booking, retrying with the same key) while the
@@ -87,7 +94,7 @@ CI runs the unit tests, the chaos booking smoke test, and real phone calls throu
 | 1 | Legacy system, price book, integration gateway, FDE docs | ✅ Done |
 | 2 | Asterisk PBX, AudioSocket bridge, Pipecat voice agent | ✅ Done |
 | 3 | Eval harness: simulated callers, scored on every push | ✅ Done |
-| 4 | Ops dashboard, cutover runbook, ROI memo, demo video | Next |
+| 4 | Ops dashboard, go-live runbook, ROI memo | ✅ Done |
 
 ---
 Built by [Farhan Hassan Khan](https://linkedin.com/in/farhanhassankhan), forward deployed engineer.

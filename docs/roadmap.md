@@ -13,7 +13,11 @@
 - Scored on: booking success, correct escalation, no invented facts, turns to resolution, latency
 - Runs in CI against the chaos-enabled legacy system; results published per commit
 
-## Milestone 4: Operate and hand over
-- Ops dashboard: live calls, outcomes, escalations, callback queue, legacy health, estimated revenue recovered
-- Cutover runbook (shadow week → after-hours → overflow), rollback plan, on-call guide
-- ROI memo for the client's leadership; 3-minute demo video
+## Milestone 4: Operate and hand over (done)
+- Ops dashboard at `/ops`: calls, AI-resolved rate, bookings, estimated revenue, emergencies, callback queue, legacy health
+- [Go-live runbook](05-runbook.md) and [ROI memo](06-roi-memo.md)
+
+## Next, if this were a live engagement
+- A recorded demo call and a browser test client, once someone has time for live calls
+- Alerting rules on the Prometheus metrics (callback queue age, agent failures, legacy circuit)
+- Eval scenarios built from real (redacted) call transcripts after the shadow week

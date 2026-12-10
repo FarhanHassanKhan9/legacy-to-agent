@@ -26,6 +26,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
+import httpx
 import websockets
 from fastapi import FastAPI, Query
 from fastapi.responses import PlainTextResponse
@@ -44,6 +45,13 @@ FRAMES_OUT = Counter("bridge_audio_frames_out_total", "Audio frames sent to the 
 CALL_SECONDS = Histogram("bridge_call_seconds", "Call duration on the agent", buckets=(5, 15, 30, 60, 120, 300, 600))
 
 VALID_TRANSFERS = {"oncall", "dispatcher"}
+_background: set[asyncio.Task] = set()  # keeps fire-and-forget reports alive until they finish
+
+
+def _spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 @dataclass
@@ -53,6 +61,9 @@ class Settings:
     audiosocket_port: int = int(os.getenv("AUDIOSOCKET_PORT", "9092"))
     agent_connect_timeout_s: float = float(os.getenv("AGENT_CONNECT_TIMEOUT_S", "3"))
     max_call_seconds: float = float(os.getenv("MAX_CALL_SECONDS", "900"))
+    # Optional: lets the ops dashboard count calls the agent never got to handle.
+    gateway_url: str = os.getenv("GATEWAY_URL", "")
+    gateway_token: str = os.getenv("GATEWAY_API_TOKEN", "")
 
 
 @dataclass
@@ -142,6 +153,7 @@ async def handle_call(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
         log.error("call %s: agent unreachable (%s); routing to a person", call.id, exc)
         call.next_action = "agent_failed"
         CALLS.labels(call.next_action).inc()
+        _spawn(report_agent_failure(settings, call.id, 0.0))
         writer.write(aso.encode_hangup())
         await writer.drain()
         writer.close()
@@ -229,7 +241,22 @@ async def handle_call(reader: asyncio.StreamReader, writer: asyncio.StreamWriter
         ACTIVE.dec()
         CALLS.labels(call.next_action).inc()
         CALL_SECONDS.observe(time.monotonic() - started)
+        if call.next_action == "agent_failed":
+            _spawn(report_agent_failure(settings, call.id, time.monotonic() - started))
         log.info("call %s ended: next=%s", call.id, call.next_action)
+
+
+async def report_agent_failure(settings: Settings, call_id: str, duration_s: float) -> None:
+    """Best effort: record the failed call with the gateway. Never blocks or breaks call handling."""
+    if not settings.gateway_url:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=2) as http:
+            await http.post(f"{settings.gateway_url}/v1/calls/{call_id}/end",
+                            headers={"Authorization": f"Bearer {settings.gateway_token}"},
+                            json={"outcome": "agent_failed", "duration_s": round(duration_s, 1)})
+    except httpx.HTTPError as exc:
+        log.warning("could not record failed call %s with gateway: %s", call_id, type(exc).__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

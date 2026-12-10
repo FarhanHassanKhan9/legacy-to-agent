@@ -11,7 +11,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from loguru import logger
 
 from .bot import run_call
-from .tools import CallSession, GatewayClient
+from .tools import CallSession, GatewayClient, record_call_end
 
 REQUIRED_KEYS = ["DEEPGRAM_API_KEY"]
 
@@ -59,5 +59,6 @@ async def call(websocket: WebSocket):
         # Without keys the agent can't talk. Hand the caller to a person instead of dead air.
         await websocket.send_text(json.dumps({"type": "transfer", "target": "dispatcher", "reason": "agent_not_configured"}))
         await websocket.close()
+        await record_call_end(websocket.app.state.gateway, session, "agent_failed")
         return
     await run_call(websocket, session, websocket.app.state.gateway)
