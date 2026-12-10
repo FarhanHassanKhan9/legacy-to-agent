@@ -1,0 +1,51 @@
+# Milestone 1: the client's "existing environment" plus the integration gateway.
+# Telephony (Asterisk) and the voice agent arrive in Milestone 2.
+name: legacy-to-agent
+
+services:
+  legacy-dispatch:
+    build: ./services/legacy_dispatch
+    environment:
+      DSP_API_KEY: ${DSP_API_KEY:-NV-DSP-7731}
+      DSP_LATENCY_MS_MIN: ${DSP_LATENCY_MS_MIN:-150}
+      DSP_LATENCY_MS_MAX: ${DSP_LATENCY_MS_MAX:-900}
+      DSP_FAIL_RATE: ${DSP_FAIL_RATE:-0.05}
+      DSP_HANG_RATE: ${DSP_HANG_RATE:-0.01}
+      DSP_GHOST_RATE: ${DSP_GHOST_RATE:-0.03}
+    volumes:
+      - dispatch-data:/data
+    ports: ["8080:8080"]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateway}
+      POSTGRES_DB: gateway
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway"]
+      interval: 5s
+      retries: 10
+
+  gateway:
+    build: ./services/gateway
+    depends_on:
+      postgres: { condition: service_healthy }
+      legacy-dispatch: { condition: service_started }
+    environment:
+      LEGACY_BASE_URL: http://legacy-dispatch:8080
+      LEGACY_API_KEY: ${DSP_API_KEY:-NV-DSP-7731}
+      DATABASE_URL: postgresql+asyncpg://gateway:${POSTGRES_PASSWORD:-gateway}@postgres:5432/gateway
+      PRICEBOOK_PATH: /data/pricebook/pricebook.csv
+      API_TOKEN: ${GATEWAY_API_TOKEN:-dev-token}
+      SLOT_SIGNING_KEY: ${SLOT_SIGNING_KEY:-dev-slot-key}
+    volumes:
+      # Stands in for the nightly SFTP drop of the price book export.
+      - ./services/legacy_dispatch/data:/data/pricebook:ro
+    ports: ["8000:8000"]
+
+volumes:
+  dispatch-data:
+  pg-data:
