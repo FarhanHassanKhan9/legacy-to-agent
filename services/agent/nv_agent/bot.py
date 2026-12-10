@@ -40,6 +40,14 @@ def make_stt():
 
 def make_llm(system_prompt: str):
     provider = env("LLM_PROVIDER", "openai")
+    if provider == "groq":
+        from pipecat.services.groq.llm import GroqLLMService
+
+        return GroqLLMService(
+            api_key=env("GROQ_API_KEY"),
+            settings=GroqLLMService.Settings(model=env("GROQ_MODEL", "openai/gpt-oss-120b"),
+                                             system_instruction=system_prompt),
+        )
     if provider == "anthropic":
         from pipecat.services.anthropic.llm import AnthropicLLMService
 

@@ -1,5 +1,5 @@
 name: ci
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -9,7 +9,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: |
           pip install -e "services/legacy_dispatch[dev]" -e "services/gateway[dev]" \
-                      -e "services/bridge[dev]" -e "services/agent[dev]"
+                      -e "services/bridge[dev]" -e "services/agent[dev]" -r evals/requirements.txt
       - run: make test
 
   gateway-smoke:
@@ -61,3 +61,27 @@ jobs:
           docker run -d --name agent -p 7860:7860 legacy-to-agent-agent
           for i in $(seq 1 30); do curl -sf localhost:7860/readyz && break; sleep 2; done
           curl -s localhost:7860/readyz | grep -q '"ready":false'
+
+  evals:
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY || secrets.GROQ_KEY || secrets.GROQ || secrets.GROQ_API }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install -e services/legacy_dispatch -e services/gateway -r evals/requirements.txt
+      - name: Simulated caller evals
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "::error::No Groq key found. Add a repository secret named GROQ_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          python evals/run.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/results/

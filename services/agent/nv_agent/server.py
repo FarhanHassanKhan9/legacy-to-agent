@@ -17,7 +17,8 @@ REQUIRED_KEYS = ["DEEPGRAM_API_KEY"]
 
 
 def missing_keys() -> list[str]:
-    llm = "ANTHROPIC_API_KEY" if os.getenv("LLM_PROVIDER", "openai") == "anthropic" else "OPENAI_API_KEY"
+    llm = {"anthropic": "ANTHROPIC_API_KEY", "groq": "GROQ_API_KEY"}.get(os.getenv("LLM_PROVIDER", "openai"),
+                                                                       "OPENAI_API_KEY")
     tts = "ELEVENLABS_API_KEY" if os.getenv("TTS_PROVIDER", "cartesia") == "elevenlabs" else "CARTESIA_API_KEY"
     return [k for k in [*REQUIRED_KEYS, llm, tts] if not os.getenv(k)]
 
