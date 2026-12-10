@@ -127,3 +127,12 @@ async def test_life_safety_line_is_guaranteed_by_code():
     cold = await Tools(gw, CallSession("c2")).run("escalate_emergency", {"zip": "77024", "reason": "No heat, elderly mother"})
     assert "911" in gas["say"] and "on-call" in gas["say"]
     assert "911" not in cold["say"]
+
+
+async def test_optional_fields_accept_null_from_strict_providers():
+    spec = next(s for s in TOOL_SPECS if s["name"] == "request_callback")
+    assert spec["properties"]["name"]["type"] == ["string", "null"]
+    assert spec["properties"]["phone"]["type"] == "string"  # required stays strict
+    t = Tools(GatewayClient("http://127.0.0.1:9", "t", timeout_s=0.5), CallSession("c"))
+    result = await t.run("request_callback", {"phone": "5125550199", "reason": "AC out", "name": None, "zip": None})
+    assert result.get("error") != "bad_arguments"

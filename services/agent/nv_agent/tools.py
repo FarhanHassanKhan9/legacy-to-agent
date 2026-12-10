@@ -157,6 +157,13 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
 ]
 
+# Models often send null for an optional field they have no value for. Strict providers (Groq) reject
+# that unless the schema allows it, so every optional property also accepts null.
+for _spec in TOOL_SPECS:
+    for _name, _prop in _spec["properties"].items():
+        if _name not in _spec["required"] and isinstance(_prop.get("type"), str):
+            _prop["type"] = [_prop["type"], "null"]
+
 # What the agent says, word for word, when a tool ends the call. Not left to the model.
 SAFETY_LINE = "If you smell gas or smoke, please leave the house now and call 911 from outside. "
 LIFE_SAFETY = re.compile(r"\bgas\b|carbon monoxide|\bco\b|smoke|fire|burning|spark", re.IGNORECASE)
@@ -175,6 +182,7 @@ class Tools:
         fn = getattr(self, name, None)
         if name not in {s["name"] for s in TOOL_SPECS} or fn is None:
             return {"error": "unknown_tool", "message": f"No tool named {name}."}
+        args = {k: v for k, v in args.items() if v is not None}  # null = "not given": use the default
         try:
             result = await fn(**args)
         except TypeError as exc:

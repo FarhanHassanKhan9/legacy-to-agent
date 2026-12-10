@@ -7,7 +7,7 @@
 - Emergency detection that transfers to the on-call number in under 60 seconds
 - Later: browser test client so reviewers can talk to the agent without a SIP phone
 
-## Milestone 3: Evals
+## Milestone 3: Evals (done, see [04-evals.md](04-evals.md))
 - 50+ scripted caller scenarios (simulated callers driven by an LLM): angry callers, wrong ZIPs, emergencies,
   interruptions, callers who change their minds
 - Scored on: booking success, correct escalation, no invented facts, turns to resolution, latency

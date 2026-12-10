@@ -23,7 +23,8 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
 | [`services/pbx`](services/pbx) | Asterisk 20: the client's phone system, with the dialplan that hands calls to the AI |
 | [`services/bridge`](services/bridge) | Telephony bridge: Asterisk AudioSocket to the agent over WebSocket |
 | [`services/agent`](services/agent) | The voice agent: Pipecat, with swappable speech, model and voice providers |
-| [Roadmap](docs/roadmap.md) | Milestones 3–4: evals, ops dashboard, handover |
+| [Evals](docs/04-evals.md) | Simulated callers scored on facts, on every push |
+| [Roadmap](docs/roadmap.md) | Milestone 4: ops dashboard, handover |
 
 ## Highlights
 
@@ -36,6 +37,9 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
   slots are HMAC-signed, so a hallucinated `slot_id` is rejected before it reaches dispatch.
 - **Privacy by default.** Phones, emails and addresses are redacted from every log line and the audit
   trail. Callers can only see and cancel their own bookings.
+- **Evaluated on every push.** Eight simulated calls (booking, pricing, gas leak, outage, cancellation,
+  prompt injection, ...) scored on facts: jobs in the legacy database, prices traced to the price book,
+  911 guidance, transfers. The evals have already caught three real bugs. [Evals](docs/04-evals.md)
 - **Emergencies go to a human.** Gas smells and no-heat calls are told to get to safety, then transferred to the on-call technician.
 - **Every failure ends with a person, never dead air.** Agent down, keys missing, bridge down, legacy down:
   each has a tested fallback that reaches a human. [ADR 0005](docs/adr/0005-every-failure-ends-with-a-human.md)
@@ -82,8 +86,8 @@ CI runs the unit tests, the chaos booking smoke test, and real phone calls throu
 |---|---|---|
 | 1 | Legacy system, price book, integration gateway, FDE docs | ✅ Done |
 | 2 | Asterisk PBX, AudioSocket bridge, Pipecat voice agent | ✅ Done |
-| 3 | Eval harness: scripted caller scenarios, scored on every change | Next |
-| 4 | Ops dashboard, cutover runbook, ROI memo, demo video | Planned |
+| 3 | Eval harness: simulated callers, scored on every push | ✅ Done |
+| 4 | Ops dashboard, cutover runbook, ROI memo, demo video | Next |
 
 ---
 Built by [Farhan Hassan Khan](https://linkedin.com/in/farhanhassankhan), forward deployed engineer.
