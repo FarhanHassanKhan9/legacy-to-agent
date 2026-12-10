@@ -165,6 +165,13 @@ async def pick_model(client: AsyncOpenAI, requested: str | None) -> str:
     raise RuntimeError(f"None of {PREFERRED_MODELS} available; models: {sorted(available)}")
 
 
+def model_kwargs(model: str) -> dict[str, Any]:
+    """Reasoning models spend tokens thinking before they speak: keep that short on a phone call."""
+    if model.startswith("openai/gpt-oss"):
+        return {"extra_body": {"reasoning_effort": "low"}}
+    return {}
+
+
 def _clean(text: str | None) -> str:
     # Some models emit reasoning tags; callers never hear those.
     return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
@@ -176,7 +183,8 @@ async def agent_turn(client: AsyncOpenAI, model: str, messages: list[dict], tool
     spoken: list[str] = []
     for _ in range(6):  # tool rounds per caller turn
         resp = await client.chat.completions.create(model=model, messages=messages, tools=openai_tools(),
-                                                    tool_choice="auto", temperature=0.3, max_tokens=600)
+                                                    tool_choice="auto", temperature=0.3, max_tokens=2000,
+                                                    **model_kwargs(model))
         msg = resp.choices[0].message
         text = _clean(msg.content)
         if text:
@@ -212,7 +220,8 @@ async def caller_turn(client: AsyncOpenAI, model: str, persona: str, transcript:
             messages.append({"role": "user", "content": t.text})
         elif t.role == "caller":
             messages.append({"role": "assistant", "content": t.text})
-    resp = await client.chat.completions.create(model=model, messages=messages, temperature=0.7, max_tokens=300)
+    resp = await client.chat.completions.create(model=model, messages=messages, temperature=0.7, max_tokens=1500,
+                                                **model_kwargs(model))
     text = _clean(resp.choices[0].message.content)
     transcript.append(Turn("caller", text.replace(HANGUP, "").strip() or "(silence)"))
     return text

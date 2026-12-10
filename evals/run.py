@@ -86,6 +86,10 @@ async def main() -> int:
             failed = [k for k, v in r.checks.items() if not v]
             print(f"{'PASS' if r.passed else 'FAIL'} {sc.id} ({r.seconds:.0f}s)"
                   + (f" failed: {failed}" if failed else "") + (f" error: {r.error}" if r.error else ""), flush=True)
+            if not r.passed:
+                for t in r.transcript[:14]:
+                    print(f"    {t.role:>6}: {t.text[:160]}" + (f" -> {json.dumps(t.data['result'])[:160]}"
+                                                               if t.role == "tool" else ""), flush=True)
     elapsed = time.monotonic() - started
 
     out = Path(args.out)
