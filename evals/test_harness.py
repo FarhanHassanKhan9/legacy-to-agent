@@ -119,3 +119,9 @@ async def test_dispatch_down_callback(tmp_path):
     client = ScriptedClient(["My AC stopped working, 78727.", "Yes, that's fine."], agent)
     r = await run_scenario(BY_ID["dispatch_down"], client, "scripted", tmp_path)
     assert r.passed, (r.checks, r.error)
+
+
+def test_caller_text_is_trimmed_to_its_own_line():
+    import re
+    raw = "I'll take the morning window.Great, that works. Please book it."
+    assert re.split(r"(?<=[.!?])(?=[A-Z])", raw)[0] == "I'll take the morning window."

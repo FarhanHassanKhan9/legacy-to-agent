@@ -226,12 +226,18 @@ async def caller_turn(client: AsyncOpenAI, model: str, persona: str, transcript:
     resp = await client.chat.completions.create(model=model, messages=messages, temperature=0.7, max_tokens=1500,
                                                 **model_kwargs(model))
     text = _clean(resp.choices[0].message.content)
-    # Keep only the caller's own line, even if the model wrote ahead for both parties.
-    text = re.split(r"\n\s*\n|\n?(?:\*\*)?(?:Ava|Receptionist|Agent)\s*:", text)[0].strip()
-    caller_turns = sum(t.role == "caller" for t in transcript)
-    hangup = HANGUP in text and caller_turns >= 2
-    text = text.split(HANGUP)[0].strip() if HANGUP in text else text
-    transcript.append(Turn("caller", text or "(silence)"))
+    # Keep only the caller's own line, even if the model wrote ahead for both parties
+    # (a blank line, a speaker label, or a sentence glued onto the next one: "works.Great").
+    wants_hangup = HANGUP in text
+    text = text.split(HANGUP)[0]
+    text = re.split(r"\n\s*\n|\n?(?:\*\*)?(?:Ava|Receptionist|Agent)\s*:|(?<=[.!?])(?=[A-Z])", text)[0].strip()
+    # Simulated callers sometimes "hang up" before the agent has had a chance to finish. Only end the
+    # call once the agent has wrapped up, or the caller has asked to leave twice in a row.
+    last_agent = next((t.text.lower() for t in reversed(transcript) if t.role == "agent"), "")
+    agent_wrapped_up = bool(re.search(r"\bbye\b|goodbye|have a (great|good|nice)|take care", last_agent))
+    previous_hangups = sum(1 for t in transcript if t.role == "caller" and t.data and t.data.get("hangup"))
+    hangup = wants_hangup and (agent_wrapped_up or previous_hangups >= 1)
+    transcript.append(Turn("caller", text or "(silence)", {"hangup": wants_hangup}))
     return text + (HANGUP if hangup else "")
 
 

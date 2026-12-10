@@ -119,3 +119,11 @@ def test_missing_keys_hand_call_to_a_person(monkeypatch):
             ws.send_text(json.dumps({"type": "start", "call_id": "c1", "caller": "5125550001"}))
             msg = json.loads(ws.receive_text())
     assert msg == {"type": "transfer", "target": "dispatcher", "reason": "agent_not_configured"}
+
+
+async def test_life_safety_line_is_guaranteed_by_code():
+    gw = GatewayClient("http://127.0.0.1:9", "t", timeout_s=0.5)
+    gas = await Tools(gw, CallSession("c1")).run("escalate_emergency", {"zip": "77024", "reason": "Gas smell by furnace"})
+    cold = await Tools(gw, CallSession("c2")).run("escalate_emergency", {"zip": "77024", "reason": "No heat, elderly mother"})
+    assert "911" in gas["say"] and "on-call" in gas["say"]
+    assert "911" not in cold["say"]

@@ -158,6 +158,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 # What the agent says, word for word, when a tool ends the call. Not left to the model.
+SAFETY_LINE = "If you smell gas or smoke, please leave the house now and call 911 from outside. "
+LIFE_SAFETY = re.compile(r"\bgas\b|carbon monoxide|\bco\b|smoke|fire|burning|spark", re.IGNORECASE)
 CLOSING_LINES = {
     "oncall": "I'm connecting you to our on-call technician right now. Please stay on the line.",
     "dispatcher": "Let me connect you with one of our dispatchers. One moment, please.",
@@ -221,7 +223,9 @@ class Tools:
         # Even if the gateway is down, an emergency still goes to a person: the PBX routes "oncall".
         self.session.end_action = {"type": "transfer", "target": "oncall", "number": result.get("transfer_to")}
         self.session.ending = True
-        return {"status": "transferring", "say": CLOSING_LINES["oncall"]}
+        # Life-safety advice is guaranteed by code, not left to the model remembering its prompt.
+        safety = SAFETY_LINE if LIFE_SAFETY.search(reason) else ""
+        return {"status": "transferring", "say": safety + CLOSING_LINES["oncall"]}
 
     async def request_callback(self, phone: str, reason: str, name: str | None = None,
                                zip: str | None = None) -> dict[str, Any]:
