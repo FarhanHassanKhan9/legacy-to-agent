@@ -1,5 +1,6 @@
-# Milestone 1: the client's "existing environment" plus the integration gateway.
-# Telephony (Asterisk) and the voice agent arrive in Milestone 2.
+# The client's existing systems (legacy dispatch, PBX) plus everything we deploy alongside them.
+#   docker compose up                         full stack with the real voice agent (needs API keys in .env)
+#   docker compose --profile test up          swaps in a fake agent: tests telephony without any keys
 name: legacy-to-agent
 
 services:
@@ -45,6 +46,37 @@ services:
       # Stands in for the nightly SFTP drop of the price book export.
       - ./services/legacy_dispatch/data:/data/pricebook:ro
     ports: ["8000:8000"]
+
+  pbx:
+    build: ./services/pbx
+    environment:
+      SIP_PASSWORD: ${SIP_PASSWORD:-northvale-dev}
+      EXTERNAL_IP: ${EXTERNAL_IP:-127.0.0.1}
+      BRIDGE_HOST: bridge
+    ports:
+      - "5060:5060/udp"
+      - "10000-10020:10000-10020/udp"
+    depends_on: [bridge]
+
+  bridge:
+    build: ./services/bridge
+    environment:
+      AGENT_WS_URL: ${AGENT_WS_URL:-ws://agent:7860/ws}
+    ports: ["8090:8090"]
+
+  agent:
+    build: ./services/agent
+    env_file: [{ path: .env, required: false }]
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      GATEWAY_API_TOKEN: ${GATEWAY_API_TOKEN:-dev-token}
+    depends_on: [gateway]
+    ports: ["7860:7860"]
+
+  fake-agent:
+    build: { context: ./scripts, dockerfile: Dockerfile.fake-agent }
+    profiles: ["test"]
+    command: ["--port", "7860", "--seconds", "${FAKE_AGENT_SECONDS:-3}", "--then", "${FAKE_AGENT_THEN:-transfer_oncall}"]
 
 volumes:
   dispatch-data:

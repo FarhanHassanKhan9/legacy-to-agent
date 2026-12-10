@@ -1,0 +1,44 @@
+[globals]
+BRIDGE_HTTP = http://${BRIDGE_HOST}:8090
+BRIDGE_AUDIOSOCKET = ${BRIDGE_HOST}:9092
+
+; Calls placed by the test softphones.
+[softphones]
+exten => 100,1,Goto(northvale-inbound,s,1)      ; Northvale's main line: the AI answers
+exten => 2001,1,Dial(PJSIP/2001,30)
+exten => 3001,1,Dial(PJSIP/3001,30)
+
+; Northvale's inbound line. In a real deployment, the carrier's DID lands here.
+[northvale-inbound]
+exten => s,1,NoOp(Northvale inbound call from ${CALLERID(num)})
+ same => n,Answer()
+ ; Ask the bridge for a call id. This also hands over the caller ID, which AudioSocket can't carry.
+ same => n,Set(CALL_ID=${CURL(${BRIDGE_HTTP}/calls/new?caller=${URIENCODE(${CALLERID(num)})})})
+ same => n,GotoIf($[${LEN(${CALL_ID})} != 36]?human,1)          ; bridge down: straight to a person
+ ; Dial the agent as an AudioSocket channel (not the AudioSocket() app): when the agent ends
+ ; its leg, Dial returns and the dialplan carries on, so we can still transfer the caller.
+ same => n,Dial(AudioSocket/${BRIDGE_AUDIOSOCKET}/${CALL_ID},,g)        ; g = keep going when the agent hangs up
+ ; The agent has finished. Ask the bridge what should happen next.
+ same => n,Set(NEXT=${CURL(${BRIDGE_HTTP}/calls/${CALL_ID}/next)})
+ same => n,NoOp(Agent finished call ${CALL_ID}: next=${NEXT})
+ same => n,GotoIf($["${NEXT}" = "transfer_oncall"]?oncall,1)
+ same => n,GotoIf($["${NEXT}" = "hangup"]?bye)
+ same => n,Goto(human,1)                                       ; transfer_dispatcher, agent_failed, unknown
+ same => n(bye),Hangup()
+
+exten => oncall,1,NoOp(Emergency: transferring to on-call technician)
+ same => n,Playback(pls-hold-while-try)
+ same => n,Dial(PJSIP/2001,25)
+ same => n,NoOp(On-call did not answer: falling back to dispatcher)
+ same => n,Goto(human,1)
+
+exten => human,1,NoOp(Routing caller to a human dispatcher)
+ same => n,Playback(one-moment-please)
+ same => n,Dial(PJSIP/3001,25)
+ same => n,Playback(vm-nobodyavail)
+ same => n,Hangup()
+
+; Used by automated tests: a fake caller with a known number.
+[test-caller]
+exten => s,1,Set(CALLERID(num)=5125550001)
+ same => n,Goto(northvale-inbound,s,1)

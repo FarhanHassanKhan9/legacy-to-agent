@@ -1,0 +1,59 @@
+; Softphones for local testing. Generated at container start: see entrypoint.sh.
+[transport-udp]
+type = transport
+protocol = udp
+bind = 0.0.0.0:5060
+external_media_address = ${EXTERNAL_IP}
+external_signaling_address = ${EXTERNAL_IP}
+local_net = 172.16.0.0/12
+local_net = 10.0.0.0/8
+local_net = 127.0.0.0/8
+
+; ---- templates ----
+[phone](!)
+type = endpoint
+context = softphones
+disallow = all
+allow = ulaw,alaw
+direct_media = no
+rtp_symmetric = yes
+force_rport = yes
+rewrite_contact = yes
+
+[auth](!)
+type = auth
+auth_type = userpass
+password = ${SIP_PASSWORD}
+
+[aor](!)
+type = aor
+max_contacts = 2
+remove_existing = yes
+qualify_frequency = 30
+
+; 1001 = you, calling in as a customer (dial 100)
+[1001](phone)
+auth = 1001
+aors = 1001
+callerid = "Test Caller" <5125550001>
+[1001](auth)
+username = 1001
+[1001](aor)
+
+; 2001 = the on-call technician (receives emergency transfers)
+[2001](phone)
+auth = 2001
+aors = 2001
+callerid = "On-call Tech" <2001>
+[2001](auth)
+username = 2001
+[2001](aor)
+
+; 3001 = a human dispatcher (receives fallbacks when the AI can't help)
+[3001](phone)
+auth = 3001
+aors = 3001
+callerid = "Dispatcher" <3001>
+[3001](auth)
+username = 3001
+[3001](aor)

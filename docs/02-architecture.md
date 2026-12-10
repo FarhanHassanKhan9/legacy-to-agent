@@ -13,16 +13,26 @@ flowchart LR
     agent -.->|transfer on emergency| pbx
 ```
 
-Milestone 1 (this commit) builds the right half: the legacy system, the price book and the gateway.
-Milestone 2 adds the PBX, the bridge and the voice agent.
+All of it runs in `docker compose`. The PBX, legacy system and price book stand in for what the
+client already has; the bridge, agent and gateway are what we deploy.
+
+## A call, step by step
+
+1. The call reaches Asterisk. The dialplan asks the bridge for a call id, passing the caller ID.
+2. Asterisk dials the agent as an AudioSocket channel. The bridge opens a WebSocket to the agent.
+3. The agent greets the caller with fixed text (no model latency on the first words), then runs
+   speech-to-text, the language model with gateway tools, and text-to-speech.
+4. When the caller talks over the agent, the agent tells the bridge to drop queued audio.
+5. The agent ends the call with `hangup` or `transfer`. The bridge lets the last sentence finish,
+   hangs up its leg, and the dialplan asks the bridge what to do next.
 
 ## Components
 
 | Component | Owns | Does not own |
 |---|---|---|
-| **Asterisk** (M2) | Answering the call, transfers to humans | Any business logic |
-| **Telephony bridge** (M2) | Turning PBX audio into a stream the agent can use | Conversation state |
-| **Voice agent** (M2) | The conversation, deciding which tool to call | Prices, availability, anything factual |
+| **Asterisk** | Answering the call, transfers to humans | Any business logic |
+| **Telephony bridge** | Turning PBX audio into a stream the agent can use | Conversation state |
+| **Voice agent** | The conversation, deciding which tool to call | Prices, availability, anything factual |
 | **Integration gateway** | The only path to client systems; correctness, safety, audit | Conversation |
 | **NV-DISPATCH** | Customers, technicians, jobs (system of record) | Nothing new: we don't change it |
 

@@ -17,9 +17,13 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
 | [Discovery](docs/01-discovery.md) | The client, the problem, the constraints, success metrics, rollout plan |
 | [Architecture](docs/02-architecture.md) | Components, API, failure modes, security |
 | [Decision records](docs/adr/) | Why an open-source pipeline, why an anti-corruption layer, how exactly-once booking works |
+| [Call the agent](docs/03-calling-the-agent.md) | Step-by-step: talk to the agent from a softphone on your laptop |
 | [`services/legacy_dispatch`](services/legacy_dispatch) | NV-DISPATCH v3.2: the client's legacy system, with configurable chaos |
 | [`services/gateway`](services/gateway) | The integration gateway: the only door between the AI and client systems |
-| [Roadmap](docs/roadmap.md) | Milestones 2–4: telephony + voice agent, evals, ops dashboard |
+| [`services/pbx`](services/pbx) | Asterisk 20: the client's phone system, with the dialplan that hands calls to the AI |
+| [`services/bridge`](services/bridge) | Telephony bridge: Asterisk AudioSocket to the agent over WebSocket |
+| [`services/agent`](services/agent) | The voice agent: Pipecat, with swappable speech, model and voice providers |
+| [Roadmap](docs/roadmap.md) | Milestones 3–4: evals, ops dashboard, handover |
 
 ## Highlights
 
@@ -32,15 +36,26 @@ for **Northvale Home Services**, a fictional 12-branch HVAC, plumbing and electr
   slots are HMAC-signed, so a hallucinated `slot_id` is rejected before it reaches dispatch.
 - **Privacy by default.** Phones, emails and addresses are redacted from every log line and the audit
   trail. Callers can only see and cancel their own bookings.
-- **Emergencies go to a human.** Gas smells and no-heat calls get the branch's on-call number to transfer to.
+- **Emergencies go to a human.** Gas smells and no-heat calls are told to get to safety, then transferred to the on-call technician.
+- **Every failure ends with a person, never dead air.** Agent down, keys missing, bridge down, legacy down:
+  each has a tested fallback that reaches a human. [ADR 0005](docs/adr/0005-every-failure-ends-with-a-human.md)
+- **Plugs into the phone system the client already has.** Asterisk hands calls to the AI over AudioSocket:
+  no SIP trunk, no carrier changes, audio stays on the network. [ADR 0004](docs/adr/0004-asterisk-audiosocket.md)
 
 ## Quick start
 
 ```bash
-cp .env.example .env
+cp .env.example .env            # add your Deepgram, LLM and TTS keys to talk to the agent
 docker compose up --build
-# in another terminal
-python scripts/smoke.py --gateway http://localhost:8000 --token dev-token --bookings 25
+```
+
+Then call it from a softphone: [docs/03-calling-the-agent.md](docs/03-calling-the-agent.md).
+
+No keys yet? These run without any:
+
+```bash
+python scripts/smoke.py --gateway http://localhost:8000 --token dev-token --bookings 25   # booking path
+make call-test                                                                           # phone path
 ```
 
 The smoke test walks the caller path (availability → booking, retrying with the same key) while the
@@ -53,17 +68,21 @@ legacy system injects latency, 503s and ghost commits. Sample run with 20% ghost
 Run the tests without Docker:
 
 ```bash
-pip install -e "services/legacy_dispatch[dev]" -e "services/gateway[dev]"
+pip install -e "services/legacy_dispatch[dev]" -e "services/gateway[dev]" \
+            -e "services/bridge[dev]" -e "services/agent[dev]"
 make test
 ```
+
+CI runs the unit tests, the chaos booking smoke test, and real phone calls through Asterisk
+(agent up, then agent down) on every push.
 
 ## Status
 
 | Milestone | Scope | Status |
 |---|---|---|
 | 1 | Legacy system, price book, integration gateway, FDE docs | ✅ Done |
-| 2 | Asterisk PBX, AudioSocket bridge, Pipecat voice agent | Next |
-| 3 | Eval harness: scripted caller scenarios, scored on every change | Planned |
+| 2 | Asterisk PBX, AudioSocket bridge, Pipecat voice agent | ✅ Done |
+| 3 | Eval harness: scripted caller scenarios, scored on every change | Next |
 | 4 | Ops dashboard, cutover runbook, ROI memo, demo video | Planned |
 
 ---

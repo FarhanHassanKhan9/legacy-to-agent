@@ -4,21 +4,60 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - run: pip install -e "services/legacy_dispatch[dev]" -e "services/gateway[dev]"
+      - run: |
+          pip install -e "services/legacy_dispatch[dev]" -e "services/gateway[dev]" \
+                      -e "services/bridge[dev]" -e "services/agent[dev]"
       - run: make test
-  compose-smoke:
+
+  gateway-smoke:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
-      - run: cp .env.example .env && docker compose up --build -d
+      - run: cp .env.example .env && docker compose up --build -d legacy-dispatch postgres gateway
       - run: |
           for i in $(seq 1 30); do curl -sf localhost:8000/readyz && break; sleep 2; done
       - run: pip install httpx && python scripts/smoke.py --bookings 15
       - if: always()
-        run: docker compose logs --no-color | tail -200
+        run: docker compose logs --no-color legacy-dispatch gateway | tail -200
+
+  telephony-e2e:
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      AGENT_WS_URL: ws://fake-agent:7860/ws
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: cp .env.example .env && docker compose --profile test up --build -d pbx bridge fake-agent
+      - name: Wait for Asterisk
+        run: |
+          for i in $(seq 1 30); do docker compose exec -T pbx asterisk -rx "core show uptime" && break; sleep 2; done
+          docker compose exec -T pbx asterisk -rx "module show like audiosocket"
+      - run: pip install httpx
+      - name: "Call: agent answers, then transfers to on-call"
+        run: python scripts/telephony_e2e.py --expect transfer_oncall
+      - name: "Call: agent is down, caller goes to a human"
+        run: |
+          docker compose stop fake-agent
+          python scripts/telephony_e2e.py --expect agent_failed --min-frames 0
+      - if: always()
+        run: docker compose --profile test logs --no-color pbx bridge fake-agent | tail -300
+
+  agent-image:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose build agent
+      - name: Agent starts without keys and reports what's missing
+        run: |
+          docker run -d --name agent -p 7860:7860 legacy-to-agent-agent
+          for i in $(seq 1 30); do curl -sf localhost:7860/readyz && break; sleep 2; done
+          curl -s localhost:7860/readyz | grep -q '"ready":false'

@@ -1,11 +1,11 @@
 # Roadmap
 
-## Milestone 2: Telephony and the voice agent
+## Milestone 2: Telephony and the voice agent (done)
 - Asterisk in Docker with a softphone extension for testing, and a dialplan that hands calls to AudioSocket
 - Telephony bridge: AudioSocket (TCP, 8kHz) ↔ WebSocket, with health checks and per-call metrics
 - Pipecat agent: streaming STT → LLM with gateway tools → streaming TTS, barge-in, filler speech on slow tools
 - Emergency detection that transfers to the on-call number in under 60 seconds
-- Browser test client so reviewers can talk to the agent without a SIP phone
+- Later: browser test client so reviewers can talk to the agent without a SIP phone
 
 ## Milestone 3: Evals
 - 50+ scripted caller scenarios (simulated callers driven by an LLM): angry callers, wrong ZIPs, emergencies,

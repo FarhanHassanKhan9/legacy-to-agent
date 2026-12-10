@@ -1,0 +1,4 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir websockets
+COPY fake_agent.py /fake_agent.py
+ENTRYPOINT ["python", "/fake_agent.py"]
