@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import os
 import sys
 import tempfile
@@ -74,6 +75,10 @@ async def main() -> int:
     model = await pick_model(client, args.model)
     chosen = [s for s in SCENARIOS if not args.only or s.id in args.only.split(",")]
     print(f"model {model}; {len(chosen)} scenarios x {args.repeat}")
+
+    for noisy in ("httpx", "httpx2", "openai", "gateway", "gateway.legacy"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    logging.getLogger("openai._base_client").setLevel(logging.WARNING)
 
     started = time.monotonic()
     results: list[RunResult] = []

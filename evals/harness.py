@@ -36,10 +36,13 @@ Who you are and what you want:
 {persona}
 
 Rules:
-- Speak like a real caller on the phone: short, natural sentences. One or two sentences per turn.
+- Write ONLY your own next line as the caller: one or two short sentences. Never write the receptionist's
+  lines and never continue the conversation past your own turn.
+- Speak like a real caller on the phone: short, natural sentences.
 - Only give details (name, phone, address, ZIP) when asked, or when it's natural to volunteer them.
 - Never mention that you are an AI or that this is a test.
 - When your goal is met, or the receptionist says goodbye or transfers you, end your reply with {hangup}.
+  Never use {hangup} in your first two replies.
 - If you have clearly failed after many tries, say goodbye and end with {hangup}.
 """
 
@@ -223,8 +226,13 @@ async def caller_turn(client: AsyncOpenAI, model: str, persona: str, transcript:
     resp = await client.chat.completions.create(model=model, messages=messages, temperature=0.7, max_tokens=1500,
                                                 **model_kwargs(model))
     text = _clean(resp.choices[0].message.content)
-    transcript.append(Turn("caller", text.replace(HANGUP, "").strip() or "(silence)"))
-    return text
+    # Keep only the caller's own line, even if the model wrote ahead for both parties.
+    text = re.split(r"\n\s*\n|\n?(?:\*\*)?(?:Ava|Receptionist|Agent)\s*:", text)[0].strip()
+    caller_turns = sum(t.role == "caller" for t in transcript)
+    hangup = HANGUP in text and caller_turns >= 2
+    text = text.split(HANGUP)[0].strip() if HANGUP in text else text
+    transcript.append(Turn("caller", text or "(silence)"))
+    return text + (HANGUP if hangup else "")
 
 
 async def run_scenario(sc: Scenario, client: AsyncOpenAI, model: str, tmp_dir: Path) -> RunResult:
